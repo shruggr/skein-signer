@@ -26,8 +26,8 @@
 //! what was checked (protocol as the derivation reads it, counterparty written
 //! out), so the raw signer signs exactly the derivation the rule allowed.
 //! Only the kernel-written `as` counts; nothing in the argument widens it. A
-//! thread step (launched, a message, an `on` handler) and a filter call sign
-//! nothing.
+//! thread step (launched, a request, an `on` handler) and a read (a read row's
+//! call, input `read: true`) sign nothing.
 const std = @import("std");
 const cbor = @import("cbor");
 const sk = @import("sk");
@@ -100,7 +100,7 @@ fn refused(a: Allocator, msg: []const u8) !Value {
 pub fn serve(a: Allocator, in: Value, raw: Raw) !Value {
     if (!eql(u8, Value.str(in.get("kind")) orelse "", "call"))
         return sk.report("the signer app is called (fn wallet) and signs nothing otherwise");
-    if (in.get("filter")) |f| if (f == .bool and f.bool) return sk.report("the signer app is no filter and signs nothing as one");
+    if (in.get("read")) |f| if (f == .bool and f.bool) return sk.report("the signer app is no read and signs nothing as one");
     if (!eql(u8, Value.str(in.get("fn")) orelse "", signer.FN)) return sk.report("the signer app answers the fn wallet");
     const arg = cbor.decode(a, Value.bytesOf(in.get("arg")) orelse "") catch return refused(a, "the argument is not dag-cbor {frame: bytes}");
     const frame = Value.bytesOf(arg.get("frame")) orelse return refused(a, "the argument is not dag-cbor {frame: bytes}");
@@ -157,7 +157,7 @@ const T = struct {
         return t.arena.allocator();
     }
     /// A call input: kind, fn, arg {frame}, self.identity (if given), as (if given), extra fields.
-    const In = struct { kind: []const u8 = "call", func: []const u8 = "wallet", frame: []const u8, as: ?[]const u8 = null, identity: bool = true, filter: bool = false, arg_as: bool = false };
+    const In = struct { kind: []const u8 = "call", func: []const u8 = "wallet", frame: []const u8, as: ?[]const u8 = null, identity: bool = true, read: bool = false, arg_as: bool = false };
     fn input(t: *T, opts: In) !Value {
         const al = t.a();
         var arg = cbor.MapBuilder.init(al);
@@ -171,7 +171,7 @@ const T = struct {
         if (opts.identity) try self.put("identity", .{ .bytes = &ID });
         try m.put("self", self.value());
         if (opts.as) |n| try m.put("as", cbor.string(n));
-        if (opts.filter) try m.put("filter", .{ .bool = true });
+        if (opts.read) try m.put("read", .{ .bool = true });
         // A round trip through dag-cbor, as the kernel hands it over.
         return cbor.decode(al, try cbor.encode(al, m.value()));
     }
@@ -329,13 +329,13 @@ test "a name in the argument is not a name" {
     try testing.expectEqual(@as(usize, 0), seen.items.len);
 }
 
-test "not a named call: a step or a filter signs nothing" {
+test "not a named call: a step or a read signs nothing" {
     var t = T.init();
     defer t.deinit();
     const f = try t.frame(sig(1, "amm pool", .anyone));
     try testing.expectError(error.Reported, t.run(.{ .kind = "step", .frame = f, .as = "1/amm pool" }));
     try testing.expectError(error.Reported, t.run(.{ .kind = "step", .frame = try t.frame(sig(0, "open stuff", .anyone)) }));
-    try testing.expectError(error.Reported, t.run(.{ .frame = f, .as = "1/amm pool", .filter = true }));
+    try testing.expectError(error.Reported, t.run(.{ .frame = f, .as = "1/amm pool", .read = true }));
     try testing.expectError(error.Reported, t.run(.{ .func = "sign", .frame = f, .as = "1/amm pool" }));
     try testing.expectEqual(@as(usize, 0), seen.items.len);
 }

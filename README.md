@@ -26,7 +26,8 @@ kernel never learns what a name means.
   absent counterparty is the call's default (createSignature: `anyone`; every other call: `self`).
 - No `as`: level 0 and the identity key only. Only the kernel-written `as` counts; nothing in the argument
   widens it.
-- Not a named call (a launched thread, a message, an `on` handler, a filter call): nothing is signed.
+- Not a named call (a launched thread, a request's handler, an `on` handler) or a read (a read row's call, input
+  `read: true`): nothing is signed.
 - No prompting: served or refused.
 
 ## Calling it
@@ -60,3 +61,6 @@ checkout's `kernel-zig/equiv/` and run it with `SIGNER_APP=<this repo>` (`SKEIN_
 other stores). An installed instance and an image instance, a probe app approved for `1/amm pool` and
 `2/skein instance/self`: the approved names sign, an unapproved name is refused by the kernel, a request that is
 not its name's is refused by this app, the probe's own raw signer use is refused, both stores replay exactly.
+
+On the `next` branch (skein next) this script is NOT ported: it drives the old host (a probe app on a box row,
+messages sent with `RawBox`, `skein install`), which skein next removed. It is kept as it was at v0.1.1.
