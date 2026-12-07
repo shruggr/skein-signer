@@ -6,7 +6,7 @@
     .dependencies = .{
         // skein next: the local skein-sdk worktree (branch `signing-thread`), a path dependency for this
         // build; the URL+hash pin is restored at release time.
-        .skein_sdk = .{ .path = "../wt-skein-sdk-sign" },
+        .skein_sdk = .{ .path = "../wt-skein-sdk-next" },
     },
     .paths = .{
         "build.zig",
