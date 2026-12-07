@@ -2,56 +2,61 @@
 
 Who may sign what in a skein, as an app.
 
-The kernel keeps raw signing: the key never enters the skein, and the raw `wallet` import is served only to an
-app holding the granted kernel service `signer`. This app holds it. Every other program calls this app with the
-kernel's NAMED in-VM call (`callAs`); the kernel checks the name against the names root approved for the caller
-and puts the checked name in this program's input as the top-level `as`. This app never learns who called; the
-kernel never learns what a name means.
+The kernel keeps key work out of the skein: the key never enters it. On skein next a program's key work is a
+SIGNING THREAD: the kernel's `sign` import takes a BRC-100 request frame and launches a thread for the calling
+step; the host answers it with the instance's key; the kernel checks the answer where it can (a signature or key
+under counterparty `anyone` against the instance's key) and ends the thread with it; the step that awaits it
+resumes with the result. The kernel serves `sign` only to an app holding the granted kernel service `signer`.
+This app holds it. Every other program calls this app with the kernel's NAMED in-VM call (`callAs`); the kernel
+checks the name against the names root approved for the caller and puts the checked name in this program's input
+as the top-level `as`. This app never learns who called; the kernel never learns what a name means.
 
 ## The rule (all of it)
+
+A name is the purpose: level + protocol.
 
 | request | served when |
 |---|---|
 | level 0 | always (open, no name) |
 | level 1 | called as `1/<protocol>` |
-| level 2 | called as `2/<protocol>/<counterparty>` |
+| level 2 | called as `2/<protocol>` |
 | any (admin) | called as `*` |
-| the identity key | always (no name) |
+| the identity key | always (no name; the kernel answers it from the input's `self.identity`) |
 | `privileged` | never |
 
-- The request's protocol (and, at level 2, its counterparty) must be the name's; otherwise a plain refusal.
+- The request's protocol must be the name's; otherwise a plain refusal. The other party (the counterparty) is not
+  part of the name: one `2/certificate field encryption` serves every registrant.
 - `<protocol>` is written as the derivation reads it (BRC-43: trimmed, lower case).
-- `<counterparty>` is `self`, `anyone`, or the compressed key in hex (66 digits). `self` and `anyone` are specific
-  counterparties. Wire code 11 and the instance's identity key are `self`; code 12 and 1·G are `anyone`; an
-  absent counterparty is the call's default (createSignature: `anyone`; every other call: `self`).
 - No `as`: level 0 and the identity key only. Only the kernel-written `as` counts; nothing in the argument
   widens it.
-- Not a named call (a launched thread, a request's handler, an `on` handler) or a read (a read row's call, input
-  `read: true`): nothing is signed.
+- Not a named call (a launched thread, a request's handler, an `on` handler), a check (input `check: true`) or a
+  read (input `read: true`): nothing is launched.
 - No prompting: served or refused.
 
 ## Calling it
 
-`fn wallet`, argument dag-cbor `{frame: bytes}` — a BRC-100 request frame for the calls the raw signer serves
-programs: 8 getPublicKey, 11 encrypt, 12 decrypt, 13 createHmac, 14 verifyHmac, 15 createSignature, 16
-verifySignature. Answer `{frame: bytes}` (the raw signer's result frame; a wallet error is its error frame) or
-`{error: text}` (refused).
+`fn sign`, argument dag-cbor `{frame: bytes}` — a BRC-100 request frame for a key operation: 8 getPublicKey, 11
+encrypt, 12 decrypt, 13 createHmac, 15 createSignature (the kernel serves no other: 14 and 16 are the program's
+own verdicts). Answer `{thread: cid}` (the signing thread, launched for the calling step) or `{error: text}`
+(refused by this app, or by the kernel's `sign`).
 
-The frame is decoded strictly and handed to the raw signer re-encoded from what was checked (protocol as the
-derivation reads it, counterparty written out), so the raw signer signs exactly the derivation the rule allowed.
+The frame is decoded strictly and handed to `sign` re-encoded from what was checked (the protocol as the
+derivation reads it), so the host derives exactly the key the rule allowed.
 
 Programs use the SDK's `signer` module (skein-sdk `lib/signer.zig`):
 
-- `signer.request(a, in, frame)` — the drop-in for `sk.wallet(a, frame)`: computes the name from the frame;
-- `signer.requestAny(a, frame)` — the same under `*`;
-- `signer.requestAs(a, name, frame)`; `signer.nameFor`, `signer.level1`, `signer.level2`.
+- `signer.launch(a, frame)` — computes the name from the frame and launches; `signer.launchAs(a, name, frame)`,
+  `signer.launchAny(a, frame)` (under `*`);
+- `signer.createSignature`, `encrypt`, `decrypt`, `createHmac`, `getPublicKey` — each returns the thread;
+- `sk.awaitThread` the thread, then `signer.outcome` reads its result (`{ok: {body, check}}` or `{failed}`);
+- `signer.nameFor`, `signer.level1`, `signer.level2`.
 
-A caller's manifest declares the names (`"calls": {"signer": ["1/amm pool", "2/skein instance/self"]}` or
+A caller's manifest declares the names (`"calls": {"signer": ["1/amm pool", "2/certificate signature"]}` or
 `"*"`); root approves them at install.
 
 ## Build
 
-    zig build test   the rule, the names, every call (natively, the raw signer mocked)
+    zig build test   the rule, the names, every call (natively, the kernel's `sign` mocked)
     zig build bin    bin/signer.wasm
 
 ## End to end

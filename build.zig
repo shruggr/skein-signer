@@ -3,7 +3,7 @@
 //
 //   zig build        → zig-out/bin/signer.wasm
 //   zig build bin    the same, written to bin/signer.wasm (the app tree's module; committed)
-//   zig build test   the rule, the names, every call — natively, the raw signer mocked
+//   zig build test   the rule, the names, every call — natively, the kernel's `sign` mocked
 //
 // The build is reproducible: bin/signer.wasm is what `zig build bin` writes.
 const std = @import("std");
