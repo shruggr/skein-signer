@@ -26,7 +26,9 @@ A name is the purpose: level + protocol.
 
 - The request's protocol must be the name's; otherwise a plain refusal. The other party (the counterparty) is not
   part of the name: one `2/certificate field encryption` serves every registrant.
-- `<protocol>` is written as the derivation reads it (BRC-43: trimmed, lower case).
+- `<protocol>` is written as the derivation reads it (BRC-43, bsvz `brc43`: trimmed, lower case). A protocol BRC-43
+  refuses (under 5 characters, a character outside `[a-z0-9 ]`, a double space, the ` protocol` suffix) is no
+  protocol: the request is refused before anything is launched, at every level and under `*`.
 - No `as`: level 0 and the identity key only. Only the kernel-written `as` counts; nothing in the argument
   widens it.
 - Not a named call (a launched thread, a request's handler, an `on` handler), a check (input `check: true`) or a
@@ -45,10 +47,11 @@ derivation reads it), so the host derives exactly the key the rule allowed.
 
 Programs use the SDK's `signer` module (skein-sdk `lib/signer.zig`):
 
+- `signer.ProtoWallet` — bsvz's BRC-100 ProtoWallet whose key operations are signing threads: a method whose
+  answer is not there yet launches its thread (once) and fails `error.NotYet`; the step `sk.awaitThread`s
+  `pending` and, resumed, calls the same method again with the same arguments;
 - `signer.launch(a, frame)` — computes the name from the frame and launches; `signer.launchAs(a, name, frame)`,
   `signer.launchAny(a, frame)` (under `*`);
-- `signer.createSignature`, `encrypt`, `decrypt`, `createHmac`, `getPublicKey` — each returns the thread;
-- `sk.awaitThread` the thread, then `signer.outcome` reads its result (`{ok: {body, check}}` or `{failed}`);
 - `signer.nameFor`, `signer.level1`, `signer.level2`.
 
 A caller's manifest declares the names (`"calls": {"signer": ["1/amm pool", "2/certificate signature"]}` or

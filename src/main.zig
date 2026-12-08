@@ -25,8 +25,9 @@
 //! calling step: it awaits it, and resumes with its result) or `{error: text}`
 //! (refused, by this app or by the kernel's `sign`). The frame is decoded
 //! strictly, checked, and handed to `sign` RE-ENCODED from what was checked
-//! (the protocol as the derivation reads it), so the host derives exactly the
-//! key the rule allowed. Only the kernel-written `as` counts; nothing in the
+//! (the protocol as the derivation reads it, BRC-43; a protocol BRC-43 refuses
+//! is refused here, before anything is launched), so the host derives exactly
+//! the key the rule allowed. Only the kernel-written `as` counts; nothing in the
 //! argument widens it. A thread step (launched, a request, an `on` handler), a
 //! check (a check's call, input `check: true`) and a read (a read row's call,
 //! input `read: true`) launch nothing.
@@ -96,12 +97,17 @@ pub fn serve(a: Allocator, in: Value, launch: Launch) !Value {
         error.UnknownCall => "the frame's call is not a key operation",
         error.BadFrame => "the request frame does not decode",
     });
+    // The protocol as the derivation reads it (BRC-43); one BRC-43 refuses is no protocol: refused
+    // before anything is launched.
+    if (!q.identity) q.protocol = signer.protocolName(a, q.protocol) catch |e| {
+        if (e == error.OutOfMemory) return e;
+        return refused(a, try std.fmt.allocPrint(a, "the protocol \"{s}\" is not a BRC-43 protocol name ({s})", .{ q.protocol, @errorName(e) }));
+    };
     // Only the kernel writes the top-level `as` (a text); anything else is no name.
     switch (try decide(a, q, sk.asName(in))) {
         .refuse => |msg| return refused(a, msg),
         .serve => {},
     }
-    if (!q.identity) q.protocol = try signer.protocolName(a, q.protocol);
     const thread = launch(a, try signer.encode(a, q)) catch |e| {
         if (e == error.OutOfMemory) return e;
         return refused(a, try a.dupe(u8, sk.errorText(e)));
@@ -260,6 +266,21 @@ test "the protocol as the derivation reads it, in the name and in what `sign` ge
     try expectServed(try t.run(.{ .frame = try t.frame(sig(2, "Certificate Signature ", .anyone)), .as = "2/ certificate signature" }));
     try testing.expectEqualStrings("amm pool", (try signer.decode(seen.items[0])).protocol);
     try testing.expectEqualStrings("certificate signature", (try signer.decode(seen.items[1])).protocol);
+}
+
+test "E \"a name BRC-43 refuses is no name\": a protocol BRC-43 refuses is refused before anything is launched, at every level and under `*`" {
+    var t = T.init();
+    defer t.deinit();
+    for ([_][]const u8{ "x", "amm_pool", "amm  pool", "amm pool protocol", "a/b/c d" }) |p| {
+        for ([_]u8{ 0, 1, 2 }) |level| {
+            try expectRefused(try t.run(.{ .frame = try t.frame(sig(level, p, .anyone)) }));
+            try expectRefused(try t.run(.{ .frame = try t.frame(sig(level, p, .anyone)), .as = "*" }));
+        }
+    }
+    try expectRefused(try t.run(.{ .frame = try t.frame(sig(1, "x", .anyone)), .as = "1/x" }));
+    try testing.expectEqual(@as(usize, 0), seen.items.len);
+    const v = try t.run(.{ .frame = try t.frame(sig(2, "amm_pool", .anyone)), .as = "2/amm pool" });
+    try testing.expectEqualStrings("the protocol \"amm_pool\" is not a BRC-43 protocol name (InvalidProtocolCharacter)", Value.str(v.get("error")).?);
 }
 
 test "S4 \"names are level + protocol; the other party is not checked\": one 2/certificate field encryption serves two different registrants, self and anyone" {
