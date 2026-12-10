@@ -8,8 +8,8 @@ step; the host answers it with the instance's key; the kernel checks the answer 
 under counterparty `anyone` against the instance's key) and ends the thread with it; the step names the thread in
 its wait, and its continuation gets the thread's outcome. The kernel serves `sign` only to an app holding the granted kernel service `signer`.
 This app holds it. Every other program calls this app with the kernel's NAMED in-VM call (`callAs`); the kernel
-checks the name against the names root approved for the caller and puts the checked name in this program's input
-as the top-level `as`. This app never learns who called; the kernel never learns what a name means.
+checks the name against the names root approved for the caller and hands the checked name to this program's call
+(`sk.Call.as`). This app never learns who called; the kernel never learns what a name means.
 
 ## The rule (all of it)
 
@@ -29,15 +29,16 @@ A name is the purpose: level + protocol.
 - `<protocol>` is written as the derivation reads it (BRC-43, bsvz `brc43`: trimmed, lower case). A protocol BRC-43
   refuses (under 5 characters, a character outside `[a-z0-9 ]`, a double space, the ` protocol` suffix) is no
   protocol: the request is refused before anything is launched, at every level and under `*`.
-- No `as`: level 0 and the identity key only. Only the kernel-written `as` counts; nothing in the argument
-  widens it.
-- Not a named call (a launched thread, a request's handler, an `on` handler), a check (input `check: true`) or a
-  read (input `read: true`): nothing is launched.
+- No name: level 0 and the identity key only. Only the kernel-written name (`c.as`) counts; nothing in the
+  argument widens it.
+- A step (a launched thread, a request's handler, an `on` handler) never reaches the call (the SDK runs a
+  program's calls only on a call); a call from a check or a read launches nothing (the kernel refuses `sign`
+  there, and its refusal is the answer's error).
 - No prompting: served or refused.
 
 ## Calling it
 
-`fn sign`, argument dag-cbor `{frame: bytes}` — a BRC-100 request frame for a key operation: 8 getPublicKey, 11
+`fn sign` (`fn (c: *sk.Call, arg: sk.Value)`), argument dag-cbor `{frame: bytes}` — a BRC-100 request frame for a key operation: 8 getPublicKey, 11
 encrypt, 12 decrypt, 13 createHmac, 15 createSignature (the kernel serves no other: 14 and 16 are the program's
 own verdicts). Answer `{thread: cid}` (the signing thread, launched for the calling step) or `{error: text}`
 (refused by this app, or by the kernel's `sign`).
@@ -47,8 +48,9 @@ derivation reads it), so the host derives exactly the key the rule allowed.
 
 Programs use the SDK's `signer` module (skein-sdk `lib/signer.zig`):
 
-- `signer.launch(a, frame)` — computes the name from the frame and launches, answering the signing thread's
-  `sk.ThreadId`; `signer.launchAs(a, name, frame)`, `signer.launchAny(a, frame)` (under `*`). The step ends
+- `signer.launch(s, frame)` (`s` the context the call is made from, a `*sk.Step` or a `*sk.Call`) — computes
+  the name from the frame and calls `signer.sign` (`signer.REF`), answering the signing thread's `sk.ThreadId`;
+  `signer.launchAs(s, name, frame)`, `signer.launchAny(s, frame)` (under `*`). The step ends
   `s.wait(&.{thread}, method)`; the method runs on a `continuation` whose outcome `signer.outcome` reads (the
   BRC-100 result frame, or the failure's message);
 - `signer.nameFor`, `signer.level1`, `signer.level2`.

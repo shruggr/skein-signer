@@ -6,8 +6,8 @@
 //! request frame → the signing thread's identity) only to an app holding the
 //! granted kernel service `signer`. This app holds it. Every other program calls
 //! it with the kernel's NAMED in-VM call; the kernel checks the name against the
-//! caller's root-approved names and puts the checked name in this program's
-//! input as the top-level `as`. This app never learns who called; the kernel
+//! caller's root-approved names and hands the checked name to this program (the
+//! call's context, `sk.Call.as`). This app never learns who called; the kernel
 //! never learns what a name means.
 //!
 //! The rule, all of it (a name is the purpose: level + protocol):
@@ -20,18 +20,19 @@
 //! `self.identity`, not as key work). A privileged request is refused. Nothing
 //! prompts: a request is served or refused.
 //!
-//! Called: fn `sign`, argument dag-cbor `{frame: bytes}` (a BRC-100 request
-//! frame) → `{thread: cid}` (the signing thread the kernel launched for the
+//! Called: fn `sign` (`fn (c: *sk.Call, arg: sk.Value)`), argument dag-cbor
+//! `{frame: bytes}` (a BRC-100 request frame) → `{thread: cid}` (the signing thread the kernel launched for the
 //! calling step: the step names it in its wait, and its continuation gets the
 //! thread's outcome) or `{error: text}`
 //! (refused, by this app or by the kernel's `sign`). The frame is decoded
 //! strictly, checked, and handed to `sign` RE-ENCODED from what was checked
 //! (the protocol as the derivation reads it, BRC-43; a protocol BRC-43 refuses
 //! is refused here, before anything is launched), so the host derives exactly
-//! the key the rule allowed. Only the kernel-written `as` counts; nothing in the
-//! argument widens it. A thread step (launched, a request, an `on` handler), a
-//! check (a check's call, input `check: true`) and a read (a read row's call,
-//! input `read: true`) launch nothing.
+//! the key the rule allowed. Only the kernel-written name (`c.as`) counts;
+//! nothing in the argument widens it. A thread step (launched, a request, an
+//! `on` handler) never reaches the function (the SDK's dispatch runs only a
+//! program's calls on a call); a check and a read launch nothing (the kernel
+//! refuses `sign` there, and its refusal is the answer's error).
 const std = @import("std");
 const cbor = @import("cbor");
 const sk = @import("sk");
@@ -47,16 +48,10 @@ pub fn main() u8 {
     return sk.program(.{ .calls = .{ .sign = signCall } });
 }
 
-/// The call `sign` (the whole call input): its answer.
-fn signCall(a: Allocator, in: Value) anyerror!Value {
-    return serve(a, in, launchSign);
-}
-
-/// The kernel's `sign` import: a frame → the signing thread's identity (a CID).
-pub const Launch = *const fn (Allocator, []const u8) anyerror![]u8;
-
-fn launchSign(a: Allocator, frame: []const u8) anyerror![]u8 {
-    return sk.sign(a, frame);
+/// The call `sign`: `c` its context (the name it was called under, `c.as`; the kernel's `sign`,
+/// `c.sign`), `arg` its argument decoded.
+fn signCall(c: *sk.Call, arg: Value) anyerror!Value {
+    return serve(c, arg);
 }
 
 pub const Verdict = union(enum) { serve, refuse: []const u8 };
@@ -80,19 +75,10 @@ fn refused(a: Allocator, msg: []const u8) !Value {
     return m.value();
 }
 
-fn flag(in: Value, name: []const u8) bool {
-    const f = in.get(name) orelse return false;
-    return f == .bool and f.bool;
-}
-
-/// One call: the answer to write.
-pub fn serve(a: Allocator, in: Value, launch: Launch) !Value {
-    if (!eql(u8, Value.str(in.get("kind")) orelse "", "call"))
-        return sk.report("the signer app is called (fn sign) and launches nothing otherwise");
-    if (flag(in, "read")) return sk.report("the signer app is no read and launches nothing in one");
-    if (flag(in, "check")) return sk.report("the signer app launches nothing in a check (key work is a signing thread, launched by a step)");
-    if (!eql(u8, Value.str(in.get("fn")) orelse "", signer.FN)) return sk.report("the signer app answers the fn sign");
-    const arg = cbor.decode(a, Value.bytesOf(in.get("arg")) orelse "") catch return refused(a, "the argument is not dag-cbor {frame: bytes}");
+/// One call: the answer to write. `c` the call's context (a `*sk.Call`: `c.a`, `c.as` the name the
+/// kernel checked, `c.sign(frame)` the kernel's `sign`), `arg` the call's argument.
+pub fn serve(c: anytype, arg: Value) !Value {
+    const a = c.a;
     const frame = Value.bytesOf(arg.get("frame")) orelse return refused(a, "the argument is not dag-cbor {frame: bytes}");
     var q = signer.decode(frame) catch |e| return refused(a, switch (e) {
         error.UnknownCall => "the frame's call is not a key operation",
@@ -104,17 +90,17 @@ pub fn serve(a: Allocator, in: Value, launch: Launch) !Value {
         if (e == error.OutOfMemory) return e;
         return refused(a, try std.fmt.allocPrint(a, "the protocol \"{s}\" is not a BRC-43 protocol name ({s})", .{ q.protocol, @errorName(e) }));
     };
-    // Only the kernel writes the top-level `as` (a text); anything else is no name.
-    switch (try decide(a, q, sk.asName(in))) {
+    // Only the kernel writes the name a call was made under (`c.as`); anything else is no name.
+    switch (try decide(a, q, c.as)) {
         .refuse => |msg| return refused(a, msg),
         .serve => {},
     }
-    const thread = launch(a, try signer.encode(a, q)) catch |e| {
+    const thread = c.sign(try signer.encode(a, q)) catch |e| {
         if (e == error.OutOfMemory) return e;
         return refused(a, try a.dupe(u8, sk.errorText(e)));
     };
     var m = cbor.MapBuilder.init(a);
-    try m.put("thread", cbor.cidv(thread));
+    try m.put("thread", cbor.cidv(try a.dupe(u8, thread.cid())));
     return m.value();
 }
 
@@ -140,14 +126,20 @@ fn hexT(comptime s: []const u8) [s.len / 2]u8 {
 var seen: std.ArrayList([]const u8) = .empty;
 var seen_alloc: Allocator = undefined;
 var refuse_next: ?[]const u8 = null;
-fn mockSign(a: Allocator, frame: []const u8) anyerror![]u8 {
-    try seen.append(seen_alloc, try seen_alloc.dupe(u8, frame));
-    if (refuse_next) |why| {
-        refuse_next = null;
-        return sk.report(why);
+
+/// A call's context as the SDK hands it (`sk.Call`: `a`, `as`, `sign`), its `sign` the mock.
+const Ctx = struct {
+    a: Allocator,
+    as: ?[]const u8,
+    pub fn sign(_: *Ctx, frame: []const u8) !sk.ThreadId {
+        try seen.append(seen_alloc, try seen_alloc.dupe(u8, frame));
+        if (refuse_next) |why| {
+            refuse_next = null;
+            return sk.report(why);
+        }
+        return sk.ThreadId.fromCid(&THREAD).?;
     }
-    return a.dupe(u8, &THREAD);
-}
+};
 
 const T = struct {
     arena: std.heap.ArenaAllocator,
@@ -162,29 +154,20 @@ const T = struct {
     fn a(t: *T) Allocator {
         return t.arena.allocator();
     }
-    /// A call input: kind, fn, arg {frame}, self.identity, as (if given), the check/read flags.
-    const In = struct { kind: []const u8 = "call", func: []const u8 = "sign", frame: []const u8, as: ?[]const u8 = null, read: bool = false, check: bool = false, arg_as: bool = false };
-    fn input(t: *T, opts: In) !Value {
+    /// A call: its argument {frame} (with `as` in it, if `arg_as`), the name it was called under.
+    const In = struct { frame: []const u8, as: ?[]const u8 = null, arg_as: bool = false };
+    fn arg(t: *T, opts: In) !Value {
         const al = t.a();
-        var arg = cbor.MapBuilder.init(al);
-        try arg.put("frame", .{ .bytes = opts.frame });
-        if (opts.arg_as) try arg.put("as", cbor.string("*"));
         var m = cbor.MapBuilder.init(al);
-        try m.put("kind", cbor.string(opts.kind));
-        try m.put("fn", cbor.string(opts.func));
-        try m.put("arg", .{ .bytes = try cbor.encode(al, arg.value()) });
-        var self = cbor.MapBuilder.init(al);
-        try self.put("identity", .{ .bytes = &ID });
-        try m.put("self", self.value());
-        if (opts.as) |n| try m.put("as", cbor.string(n));
-        if (opts.read) try m.put("read", .{ .bool = true });
-        if (opts.check) try m.put("check", .{ .bool = true });
+        try m.put("frame", .{ .bytes = opts.frame });
+        if (opts.arg_as) try m.put("as", cbor.string("*"));
         // A round trip through dag-cbor, as the kernel hands it over.
         return cbor.decode(al, try cbor.encode(al, m.value()));
     }
     fn run(t: *T, opts: In) !Value {
         seen_alloc = t.a();
-        return serve(t.a(), try t.input(opts), mockSign);
+        var c = Ctx{ .a = t.a(), .as = opts.as };
+        return serve(&c, try t.arg(opts));
     }
     fn frame(t: *T, q: signer.Request) ![]u8 {
         return signer.encode(t.a(), q);
@@ -353,16 +336,23 @@ test "a name in the argument is not a name" {
     try testing.expectEqual(@as(usize, 0), seen.items.len);
 }
 
-test "E \"no key work in a check or a read\": a call from a check or a read, a step, or another fn launches nothing" {
+test "E \"no key work in a check or a read\": a call from a check or a read launches nothing: the kernel refuses its `sign` there, and the refusal is the answer" {
+    // A called function is not told whether its caller is a step, a check or a read (sk.Call): the
+    // kernel's `sign` is refused in a check and a read (kernel cSign), as the mock refuses it here.
+    // A step input and another fn never reach this function (the SDK's dispatch, sk.program).
     var t = T.init();
     defer t.deinit();
-    const f = try t.frame(sig(1, "amm pool", .anyone));
-    try testing.expectError(error.Reported, t.run(.{ .frame = f, .as = "1/amm pool", .check = true }));
-    try testing.expectError(error.Reported, t.run(.{ .frame = try t.frame(sig(0, "open stuff", .anyone)), .check = true }));
-    try testing.expectError(error.Reported, t.run(.{ .frame = f, .as = "1/amm pool", .read = true }));
-    try testing.expectError(error.Reported, t.run(.{ .kind = "step", .frame = f, .as = "1/amm pool" }));
-    try testing.expectError(error.Reported, t.run(.{ .func = "wallet", .frame = f, .as = "1/amm pool" }));
-    try testing.expectEqual(@as(usize, 0), seen.items.len);
+    const why = "sign: not in a check or a read (key work is a signing thread, launched by a step)";
+    for ([_]T.In{
+        .{ .frame = try t.frame(sig(1, "amm pool", .anyone)), .as = "1/amm pool" },
+        .{ .frame = try t.frame(sig(0, "open stuff", .anyone)) },
+        .{ .frame = try t.frame(sig(2, "auth message signature", .{ .key = THIRD })), .as = "*" },
+    }) |in| {
+        refuse_next = why;
+        const v = try t.run(in);
+        try expectRefused(v);
+        try testing.expectEqualStrings(why, Value.str(v.get("error")).?);
+    }
 }
 
 test "frames that are no key operation, and names that are no names" {
