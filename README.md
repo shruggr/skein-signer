@@ -5,8 +5,8 @@ Who may sign what in a skein, as an app.
 The kernel keeps key work out of the skein: the key never enters it. On skein next a program's key work is a
 SIGNING THREAD: the kernel's `sign` import takes a BRC-100 request frame and launches a thread for the calling
 step; the host answers it with the instance's key; the kernel checks the answer where it can (a signature or key
-under counterparty `anyone` against the instance's key) and ends the thread with it; the step that awaits it
-resumes with the result. The kernel serves `sign` only to an app holding the granted kernel service `signer`.
+under counterparty `anyone` against the instance's key) and ends the thread with it; the step names the thread in
+its wait, and its continuation gets the thread's outcome. The kernel serves `sign` only to an app holding the granted kernel service `signer`.
 This app holds it. Every other program calls this app with the kernel's NAMED in-VM call (`callAs`); the kernel
 checks the name against the names root approved for the caller and puts the checked name in this program's input
 as the top-level `as`. This app never learns who called; the kernel never learns what a name means.
@@ -47,11 +47,10 @@ derivation reads it), so the host derives exactly the key the rule allowed.
 
 Programs use the SDK's `signer` module (skein-sdk `lib/signer.zig`):
 
-- `signer.ProtoWallet` — bsvz's BRC-100 ProtoWallet whose key operations are signing threads: a method whose
-  answer is not there yet launches its thread (once) and fails `error.NotYet`; the step `sk.awaitThread`s
-  `pending` and, resumed, calls the same method again with the same arguments;
-- `signer.launch(a, frame)` — computes the name from the frame and launches; `signer.launchAs(a, name, frame)`,
-  `signer.launchAny(a, frame)` (under `*`);
+- `signer.launch(a, frame)` — computes the name from the frame and launches, answering the signing thread's
+  `sk.ThreadId`; `signer.launchAs(a, name, frame)`, `signer.launchAny(a, frame)` (under `*`). The step ends
+  `s.wait(&.{thread}, method)`; the method runs on a `continuation` whose outcome `signer.outcome` reads (the
+  BRC-100 result frame, or the failure's message);
 - `signer.nameFor`, `signer.level1`, `signer.level2`.
 
 A caller's manifest declares the names (`"calls": {"signer": ["1/amm pool", "2/certificate signature"]}` or

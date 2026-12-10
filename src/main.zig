@@ -22,7 +22,8 @@
 //!
 //! Called: fn `sign`, argument dag-cbor `{frame: bytes}` (a BRC-100 request
 //! frame) → `{thread: cid}` (the signing thread the kernel launched for the
-//! calling step: it awaits it, and resumes with its result) or `{error: text}`
+//! calling step: the step names it in its wait, and its continuation gets the
+//! thread's outcome) or `{error: text}`
 //! (refused, by this app or by the kernel's `sign`). The frame is decoded
 //! strictly, checked, and handed to `sign` RE-ENCODED from what was checked
 //! (the protocol as the derivation reads it, BRC-43; a protocol BRC-43 refuses
@@ -43,12 +44,12 @@ const eql = std.mem.eql;
 pub const NAME = "signer";
 
 pub fn main() u8 {
-    return sk.main(NAME, run);
+    return sk.program(.{ .calls = .{ .sign = signCall } });
 }
 
-fn run(a: Allocator) !void {
-    const in = try sk.input(a);
-    try sk.answer(a, try serve(a, in, launchSign));
+/// The call `sign` (the whole call input): its answer.
+fn signCall(a: Allocator, in: Value) anyerror!Value {
+    return serve(a, in, launchSign);
 }
 
 /// The kernel's `sign` import: a frame → the signing thread's identity (a CID).
