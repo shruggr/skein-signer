@@ -4,7 +4,8 @@ Who may sign what in a skein, as an app.
 
 The kernel keeps key work out of the skein: the key never enters it. On skein next a program's key work is a
 SIGNING THREAD: the kernel's `sign` import takes a BRC-100 request frame and launches a thread for the calling
-step; the host answers it with the instance's key; the kernel checks the answer where it can (a signature or key
+step; the thread's one step asks the instance's wallet (the host's, for the instance's key) mid-step; the
+kernel checks the answer where it can (a signature or key
 under counterparty `anyone` against the instance's key) and ends the thread with it; the step names the thread in
 its wait, and its continuation gets the thread's outcome. The kernel serves `sign` only to an app holding the granted kernel service `signer`.
 This app holds it. Every other program calls this app with the kernel's NAMED in-VM call (`callAs`); the kernel

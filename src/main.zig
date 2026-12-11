@@ -1,8 +1,8 @@
 //! signer: who may sign what in a skein, as an app (shruggr/skein-signer).
 //!
 //! The kernel keeps key work out of the skein (the key never enters it): a
-//! step's key work is a SIGNING THREAD the kernel launches and the host answers
-//! (skein next, design section 6). The kernel serves the `sign` import (a BRC-100
+//! step's key work is a SIGNING THREAD the kernel launches, whose one step asks
+//! the instance's wallet (skein next, design section 6; kernel-app stage 8). The kernel serves the `sign` import (a BRC-100
 //! request frame → the signing thread's identity) only to an app holding the
 //! granted kernel service `signer`. This app holds it. Every other program calls
 //! it with the kernel's NAMED in-VM call; the kernel checks the name against the
@@ -27,7 +27,7 @@
 //! (refused, by this app or by the kernel's `sign`). The frame is decoded
 //! strictly, checked, and handed to `sign` RE-ENCODED from what was checked
 //! (the protocol as the derivation reads it, BRC-43; a protocol BRC-43 refuses
-//! is refused here, before anything is launched), so the host derives exactly
+//! is refused here, before anything is launched), so the wallet derives exactly
 //! the key the rule allowed. Only the kernel-written name (`c.as`) counts;
 //! nothing in the argument widens it. A thread step (launched, a request, an
 //! `on` handler) never reaches the function (the SDK's dispatch runs only a
