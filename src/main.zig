@@ -16,8 +16,8 @@
 //!   level 2     served only under `2/<protocol>` (the other party is not part
 //!               of the name);
 //!   admin       a caller approved for any name calls under `*`: any purpose.
-//! The identity key needs no name (the kernel answers it from the input's
-//! `self.identity`, not as key work). A privileged request is refused. Nothing
+//! The identity key needs no name (the kernel answers it in the context,
+//! `context().self.identity`, not as key work). A privileged request is refused. Nothing
 //! prompts: a request is served or refused.
 //!
 //! Called: fn `sign` (`fn (c: *sk.Call, arg: sk.Value)`), argument dag-cbor

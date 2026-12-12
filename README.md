@@ -22,7 +22,7 @@ A name is the purpose: level + protocol.
 | level 1 | called as `1/<protocol>` |
 | level 2 | called as `2/<protocol>` |
 | any (admin) | called as `*` |
-| the identity key | always (no name; the kernel answers it from the input's `self.identity`) |
+| the identity key | always (no name; the kernel answers it in the context: `context().self.identity`) |
 | `privileged` | never |
 
 - The request's protocol must be the name's; otherwise a plain refusal. The other party (the counterparty) is not
