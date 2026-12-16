@@ -45,7 +45,7 @@ const eql = std.mem.eql;
 pub const NAME = "signer";
 
 pub fn main() u8 {
-    return sk.program(.{ .calls = .{ .sign = signCall } });
+    return sk.program(.{ .functions = .{ .sign = signCall } });
 }
 
 /// The call `sign`: `c` its context (the name it was called under, `c.as`; the kernel's `sign`,
